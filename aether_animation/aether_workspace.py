@@ -28,6 +28,15 @@ from typing import Any, Iterable
 from aether_animation.mates import JOINT_TYPE_DOF_TEMPLATES, DofKind, JointType
 from aether_animation.relation_kinds import RELATION_KIND_DOF_KINDS, RelationKind
 
+# The mate kinds an Assembly stores: every kinematic JointType, whose motion the
+# engine owns outright. Width and tangent need surface geometry held app-side.
+ASSEMBLY_MATE_TYPE_IDS: frozenset[str] = frozenset(
+    joint.value for joint in (
+        JointType.FASTENED, JointType.REVOLUTE, JointType.PRISMATIC, JointType.CYLINDRICAL,
+        JointType.BALL, JointType.PLANAR, JointType.PIN_SLOT, JointType.PARALLEL,
+    )
+)
+
 FORMAT_NAME = "aether-workspace"
 FORMAT_VERSION = 1
 GRAPH_SCHEMA_VERSION = 1
@@ -456,6 +465,11 @@ class AetherWorkspace:
                     JointType.FASTENED.value,
                     JointType.REVOLUTE.value,
                     JointType.PRISMATIC.value,
+                    JointType.CYLINDRICAL.value,
+                    JointType.BALL.value,
+                    JointType.PLANAR.value,
+                    JointType.PIN_SLOT.value,
+                    JointType.PARALLEL.value,
                 ],
                 "can_edit_relations": True,
                 "can_solve_tree": True,
@@ -1171,7 +1185,9 @@ class AetherWorkspace:
             else _string(value.get("id"), "mate.id")
         )
         type_id = value.get("type_id", value.get("type"))
-        if type_id not in {JointType.FASTENED.value, JointType.REVOLUTE.value, JointType.PRISMATIC.value}:
+        # The eight kinematic kinds: every JointType with a DOF template that the
+        # engine owns outright. Width and tangent need surface geometry and stay out.
+        if type_id not in ASSEMBLY_MATE_TYPE_IDS:
             raise AetherWorkspaceError("unsupported_capability", "unsupported Assembly v1 mate type", "mate.type_id")
         endpoint_a = self._endpoint(value.get("endpoint_a"), "mate.endpoint_a")
         endpoint_b = self._endpoint(value.get("endpoint_b"), "mate.endpoint_b")

@@ -18,6 +18,7 @@ import {
   TreePanel,
   ViewportCanvas,
   ViewportNavigationCube,
+  StudioCameraControl,
   type ViewportOrientation,
   type AetherIconName,
   WorkspaceRibbon,
@@ -54,7 +55,7 @@ import { PosePanel } from "./PosePanel";
 import type { DofState } from "./PosePanel";
 
 const DEFAULT_CHARACTER = "examples/pan_tilt_head.character.anima";
-const PRESET_KEY = "aether.layoutPreset";
+const PRESET_KEY = "aether.animation.layout.studio-v1";
 
 /** The workspaces the ribbon offers, and the tool tabs each one carries. */
 const ANIMATION_WORKSPACES = [
@@ -650,7 +651,7 @@ export function App() {
   // ---- shell -----------------------------------------------------------
   return (
     <div className="app-root aui-studio-app">
-      <DocumentBar application={{ apps: applications, id: "animation", name: "Aether Animation" }}
+      <DocumentBar defaultHeaderPins={["theme","comments","apps","share"]} application={{ apps: applications, id: "animation", name: "Aether Animation" }}
         documentName={rig ? rig.identity.display_name ?? rig.identity.name : "Untitled character"}
         documentState={<StatusDot kind={statusKind} />}
         trailing={
@@ -671,7 +672,7 @@ export function App() {
         preset={preset}
         toolbarSpan="center" pinnedPanels={["parts"]}
         preservePanelContent
-        storageKey="aether.animation.panels.v1"
+        storageKey="aether.animation.panels.studio-v1"
         style={{ flex: 1, minHeight: 0 }}
         toolbar={toolbar}
         frameToolbar={false}
@@ -745,12 +746,12 @@ export function App() {
             };
           }}
         />
-        <div className="animation-view-cube" data-workspace-overlay="top right">
+        <div className="animation-view-cube"><StudioCameraControl>
           <ViewportNavigationCube orientation={cameraOrientation}
             onSelectView={(view) => viewportRef.current?.setStandardView(view)}
             onFit={() => viewportRef.current?.fitView()}
             onNudge={(horizontal, vertical) => viewportRef.current?.nudgeView(horizontal, vertical)}
-            onRoll={(turns) => viewportRef.current?.rollView(turns)} />
+            onRoll={(turns) => viewportRef.current?.rollView(turns)} /></StudioCameraControl>
         </div>
         {mateDraft ? (
           <MateDialog
