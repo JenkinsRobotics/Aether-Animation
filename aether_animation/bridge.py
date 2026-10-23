@@ -98,7 +98,7 @@ CAPABILITIES = [
     "remove_part",
     "add_relation",
     "update_relation",
-    "remove_relation",
+    "remove_relation", "add_contact_set", "update_contact_set", "remove_contact_set", "set_contacts_enabled",
     "serialize_character",
     "serialize_scene",
     "new_workspace",
@@ -1871,6 +1871,10 @@ _VERBS = {
     "project_bom": _project_bom,
     "solve_assembly": _solve_assembly,
     "list_connectors": _list_connectors,
+    "add_contact_set": _workspace_mutation_verb("add_contact_set"),
+    "update_contact_set": _workspace_mutation_verb("update_contact_set"),
+    "remove_contact_set": _workspace_mutation_verb("remove_contact_set"),
+    "set_contacts_enabled": _workspace_mutation_verb("set_contacts_enabled"),
     "add_part_definition": _workspace_mutation_verb("add_part_definition"),
     "update_part_definition": _workspace_mutation_verb(
         "update_part_definition"

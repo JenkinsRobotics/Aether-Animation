@@ -320,6 +320,8 @@ class AetherWorkspace:
     connector_definitions: dict[str, dict[str, Any]] = field(default_factory=dict)
     mates: dict[str, dict[str, Any]] = field(default_factory=dict)
     relations: dict[str, dict[str, Any]] = field(default_factory=dict)
+    contact_sets: dict[str, dict[str, Any]] = field(default_factory=dict)
+    contacts_enabled: bool = False
     configurations: dict[str, dict[str, Any]] = field(default_factory=dict)
     issues: list[dict[str, Any]] = field(default_factory=list)
 
@@ -374,6 +376,8 @@ class AetherWorkspace:
             "mates": self._ordered(self.mates),
             "relations": self._ordered(self.relations),
             "configurations": self._ordered(self.configurations),
+            "contact_sets": self._ordered(self.contact_sets),
+            "contacts_enabled": self.contacts_enabled,
         }
 
     @staticmethod
@@ -472,6 +476,7 @@ class AetherWorkspace:
                     JointType.PARALLEL.value,
                 ],
                 "can_edit_relations": True,
+                "can_edit_contacts": True,
                 "can_solve_tree": True,
                 "can_solve_loops": False,
                 "can_edit_nested_assemblies": False,
@@ -498,6 +503,8 @@ class AetherWorkspace:
             ],
             "relations": self._ordered(self.relations),
             "configurations": self._ordered(self.configurations),
+            "contact_sets": self._ordered(self.contact_sets),
+            "contacts_enabled": self.contacts_enabled,
             "issues": issues,
         }
 
@@ -910,6 +917,10 @@ class AetherWorkspace:
             "update_relation": self._update_relation,
             "remove_relation": self._remove_relation,
             "set_dof_value": self._set_dof_value,
+            "add_contact_set": self._add_contact_set,
+            "update_contact_set": self._update_contact_set,
+            "remove_contact_set": self._remove_contact_set,
+            "set_contacts_enabled": self._set_contacts_enabled,
         }
         handler = handlers.get(method)
         if handler is None:
@@ -1062,6 +1073,12 @@ class AetherWorkspace:
             raise AetherWorkspaceError("dependency_conflict", "instance still has children", "instance_id")
         if self.instances.pop(instance_id, None) is None:
             raise AetherWorkspaceError("unknown_entity", f"no instance {instance_id!r}")
+        for contact_set in list(self.contact_sets.values()):
+            remaining = [item for item in contact_set["instance_ids"] if item in self.instances]
+            if len(remaining) < 2:
+                self.contact_sets.pop(contact_set["id"], None)
+            else:
+                contact_set["instance_ids"] = remaining
 
     def _move_instance(self, params: dict[str, Any]) -> None:
         instance = self._instance(params)
@@ -1379,6 +1396,56 @@ class AetherWorkspace:
             "suppressed": _field_boolean(value, "suppressed", False, "relation"),
         }
 
+    # Contact sets (SolidCraft's contact.*): groups of occurrences that must not pass
+    # through each other while joints are driven. Stored here; checked by the CAD engine
+    # against the solved placements.
+    def _build_contact_set(self, value: object, *, assign: bool) -> dict[str, Any]:
+        if not isinstance(value, dict):
+            raise AetherWorkspaceError("bad_request", "expected an object", "contact_set")
+        set_id = self._new_id("contact") if assign else _string(value.get("id"), "contact_set.id")
+        instance_ids = value.get("instance_ids")
+        if not isinstance(instance_ids, list) or len(instance_ids) < 2 or any(not isinstance(item, str) for item in instance_ids):
+            raise AetherWorkspaceError("validation_error", "a contact set needs two or more occurrences", "contact_set.instance_ids")
+        if len(set(instance_ids)) != len(instance_ids):
+            raise AetherWorkspaceError("validation_error", "a contact set lists each occurrence once", "contact_set.instance_ids")
+        for instance_id in instance_ids:
+            if instance_id not in self.instances:
+                raise AetherWorkspaceError("unknown_entity", f"no instance {instance_id!r}", "contact_set.instance_ids")
+        name = value.get("name")
+        if name is None:
+            name = f"Contact set {len(self.contact_sets) + 1}"
+        return {
+            "id": set_id,
+            "name": _string(name, "contact_set.name"),
+            "instance_ids": list(instance_ids),
+            "suppressed": _field_boolean(value, "suppressed", False, "contact_set"),
+        }
+
+    def _add_contact_set(self, params: dict[str, Any]) -> None:
+        contact_set = self._build_contact_set(params.get("contact_set"), assign=True)
+        self.contact_sets[contact_set["id"]] = contact_set
+
+    def _update_contact_set(self, params: dict[str, Any]) -> None:
+        value = params.get("contact_set")
+        if not isinstance(value, dict):
+            raise AetherWorkspaceError("bad_request", "expected an object", "contact_set")
+        set_id = _string(value.get("id"), "contact_set.id")
+        if set_id not in self.contact_sets:
+            raise AetherWorkspaceError("unknown_entity", f"no contact set {set_id!r}")
+        merged = {**self.contact_sets[set_id], **value}
+        self.contact_sets[set_id] = self._build_contact_set(merged, assign=False)
+
+    def _remove_contact_set(self, params: dict[str, Any]) -> None:
+        set_id = _string(params.get("contact_set_id"), "contact_set_id")
+        if self.contact_sets.pop(set_id, None) is None:
+            raise AetherWorkspaceError("unknown_entity", f"no contact set {set_id!r}")
+
+    def _set_contacts_enabled(self, params: dict[str, Any]) -> None:
+        enabled = params.get("enabled", True)
+        if not isinstance(enabled, bool):
+            raise AetherWorkspaceError("bad_request", "expected a boolean", "enabled")
+        self.contacts_enabled = enabled
+
     def _remove_relation(self, params: dict[str, Any]) -> None:
         relation_id = _string(params.get("relation_id"), "relation_id")
         if self.relations.pop(relation_id, None) is None:
@@ -1499,9 +1566,10 @@ class AetherWorkspace:
             raise AetherWorkspaceError("format_error", str(error), "state/graph.json") from error
         for field_name in (
             "part_definitions", "assemblies", "instances", "connector_definitions",
-            "mates", "relations", "configurations",
+            "mates", "relations", "configurations", "contact_sets",
         ):
-            entries = value.get(field_name)
+            # Contact sets arrived later; older files simply have none.
+            entries = value.get(field_name, [] if field_name == "contact_sets" else None)
             if not isinstance(entries, list):
                 raise AetherWorkspaceError("format_error", "expected an array", f"state/graph.json.{field_name}")
             mapping: dict[str, dict[str, Any]] = {}
@@ -1513,6 +1581,7 @@ class AetherWorkspace:
                 mapping[item["id"]] = copy.deepcopy(item)
             setattr(workspace, field_name, mapping)
         try:
+            workspace.contacts_enabled = bool(value.get("contacts_enabled", False))
             workspace._validate_loaded_graph()
         except AetherWorkspaceError as error:
             if error.code == "format_error":
@@ -1557,6 +1626,10 @@ class AetherWorkspace:
             )
             self._validate_mate_tree(mate)
             self.mates[mate_id] = mate
+        original_contacts = self.contact_sets
+        self.contact_sets = {}
+        for set_id in sorted(original_contacts):
+            self.contact_sets[set_id] = self._build_contact_set(original_contacts[set_id], assign=False)
         original_relations = self.relations
         self.relations = {}
         for relation_id in sorted(original_relations):

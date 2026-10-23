@@ -744,3 +744,37 @@ def test_instance_parent_cycles_are_rejected():
     assert projection["revision"] == result["revision"]
     base = next(item for item in projection["instances"] if item["id"] == state["base"])
     assert base["parent_instance_id"] is None
+
+
+def test_contact_sets_are_stored_edited_and_follow_removed_instances():
+    state = populated_workspace(Session())
+    result = mutate(
+        state["session"], state["handle"], state["revision"], "add_contact_set",
+        assembly_id=state["assembly_id"],
+        contact_set={"name": "Arm vs base", "instance_ids": [state["base"], state["arm1"]]},
+    )
+    assert result["assembly"]["capabilities"]["can_edit_contacts"] is True
+    assert result["assembly"]["contact_sets"][0]["name"] == "Arm vs base"
+    assert result["assembly"]["contacts_enabled"] is False
+    set_id = result["assembly"]["contact_sets"][0]["id"]
+    result = mutate(
+        state["session"], state["handle"], result["revision"], "update_contact_set",
+        assembly_id=state["assembly_id"], contact_set={"id": set_id, "suppressed": True},
+    )
+    assert result["assembly"]["contact_sets"][0]["suppressed"] is True
+    result = mutate(
+        state["session"], state["handle"], result["revision"], "set_contacts_enabled",
+        assembly_id=state["assembly_id"], enabled=True,
+    )
+    assert result["assembly"]["contacts_enabled"] is True
+    with pytest.raises(Exception):
+        mutate(
+            state["session"], state["handle"], result["revision"], "add_contact_set",
+            assembly_id=state["assembly_id"], contact_set={"instance_ids": [state["base"]]},
+        )
+    result = mutate(
+        state["session"], state["handle"], result["revision"], "remove_contact_set",
+        assembly_id=state["assembly_id"], contact_set_id=set_id,
+    )
+    assert result["assembly"]["contact_sets"] == []
+
