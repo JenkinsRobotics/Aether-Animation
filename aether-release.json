@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "app": "animation",
+  "source_branch": "alpha-0.1",
+  "package": "web/package.json",
+  "frontend": "web/dist",
+  "worker": null,
+  "downloads": null
+}
