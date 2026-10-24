@@ -26,7 +26,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Iterable
 
 from aether_animation.mates import JOINT_TYPE_DOF_TEMPLATES, DofKind, JointType
-from aether_animation.relation_kinds import RELATION_KIND_DOF_KINDS, RelationKind
+from aether_animation.relation_kinds import CAM_RELATION_KIND, CAM_SAMPLES, RELATION_KIND_DOF_KINDS, RelationKind, lift_at
 
 # The mate kinds an Assembly stores: every kinematic JointType, whose motion the
 # engine owns outright. Width and tangent need surface geometry held app-side.
@@ -728,9 +728,9 @@ class AetherWorkspace:
                     remaining.append(relation)
                     continue
                 offset = relation["offset_rad"] if driven[0] == DofKind.ROTATION.value else relation["offset_m"]
-                values[relation["driven_dof_id"]] = (
-                    driven[0], relation["ratio"] * driver[1] + float(offset or 0.0)
-                )
+                coupled = (lift_at(relation["lift"], driver[1]) if relation["kind"] == CAM_RELATION_KIND
+                           else relation["ratio"] * driver[1])
+                values[relation["driven_dof_id"]] = (driven[0], coupled + float(offset or 0.0))
                 progressed = True
             pending = remaining
             if not progressed:
@@ -1353,6 +1353,8 @@ class AetherWorkspace:
             raise AetherWorkspaceError("bad_request", "expected an object", "relation")
         relation_id = self._new_id("relation") if assign else _string(value.get("id"), "relation.id")
         kind_value = value.get("kind")
+        if kind_value == CAM_RELATION_KIND:
+            return self._build_cam_relation(value, relation_id)
         try:
             kind = RelationKind(kind_value)
         except ValueError:
@@ -1394,6 +1396,45 @@ class AetherWorkspace:
             "offset_m": offset_m,
             "reversed": _field_boolean(value, "reversed", ratio < 0, "relation"),
             "suppressed": _field_boolean(value, "suppressed", False, "relation"),
+        }
+
+    def _build_cam_relation(self, value: dict[str, Any], relation_id: str) -> dict[str, Any]:
+        """A cam: the driver is the cam's rotation, the driven DOF (a follower's travel or
+        turn) follows ``lift`` (its value at each degree of one turn of the cam, in the
+        driven DOF's units) plus the offset. ``cam`` keeps what the table was worked out
+        from (profile, follower) for the CAD engine to work it out again; it is stored as given."""
+        driver_id = _string(value.get("driver_dof_id"), "relation.driver_dof_id")
+        driven_id = _string(value.get("driven_dof_id"), "relation.driven_dof_id")
+        if driver_id == driven_id:
+            raise AetherWorkspaceError("validation_error", "relation cannot drive itself", "relation.driven_dof_id")
+        dofs = self._dofs_by_id()
+        if driver_id not in dofs or driven_id not in dofs:
+            raise AetherWorkspaceError("unknown_entity", "relation references an unknown DOF", "relation")
+        if dofs[driver_id]["kind"] != DofKind.ROTATION.value:
+            raise AetherWorkspaceError("validation_error", "a cam is driven by a rotation", "relation.driver_dof_id")
+        if any(item["driven_dof_id"] == driven_id and item["id"] != relation_id for item in self.relations.values()):
+            raise AetherWorkspaceError("validation_error", "DOF already has a driving relation", "relation.driven_dof_id")
+        lift = value.get("lift")
+        if (not isinstance(lift, list) or len(lift) != CAM_SAMPLES
+                or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in lift)):
+            raise AetherWorkspaceError("validation_error", f"a cam needs {CAM_SAMPLES} finite lift samples", "relation.lift")
+        definition = value.get("cam", {})
+        if not isinstance(definition, dict):
+            raise AetherWorkspaceError("bad_request", "expected an object", "relation.cam")
+        rotation = dofs[driven_id]["kind"] == DofKind.ROTATION.value
+        offset = _optional_number(value.get("offset_rad" if rotation else "offset_m"), "relation.offset")
+        return {
+            "id": relation_id,
+            "kind": CAM_RELATION_KIND,
+            "driver_dof_id": driver_id,
+            "driven_dof_id": driven_id,
+            "ratio": 1.0,
+            "offset_rad": (offset or 0.0) if rotation else None,
+            "offset_m": None if rotation else (offset or 0.0),
+            "reversed": False,
+            "suppressed": _field_boolean(value, "suppressed", False, "relation"),
+            "lift": [float(v) for v in lift],
+            "cam": copy.deepcopy(definition),
         }
 
     # Contact sets (SolidCraft's contact.*): groups of occurrences that must not pass

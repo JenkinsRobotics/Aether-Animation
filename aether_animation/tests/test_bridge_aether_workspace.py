@@ -778,3 +778,66 @@ def test_contact_sets_are_stored_edited_and_follow_removed_instances():
     )
     assert result["assembly"]["contact_sets"] == []
 
+
+
+def test_cam_relation_follows_its_lift_table_and_survives_a_reload(tmp_path: Path):
+    import math
+
+    from aether_animation.relation_kinds import lift_at
+
+    session = Session()
+    state = populated_workspace(session)
+    result = mutate(
+        session, state["handle"], state["revision"], "add_mate",
+        assembly_id=state["assembly_id"],
+        mate=mate_payload("revolute", "Cam", (state["base"], state["base_connector"]),
+                          (state["arm1"], state["arm_connector"])),
+    )
+    result = mutate(
+        session, state["handle"], result["revision"], "add_mate",
+        assembly_id=state["assembly_id"],
+        mate=mate_payload("prismatic", "Follower", (state["base"], state["base_connector"]),
+                          (state["arm2"], state["arm_connector"])),
+    )
+    cam, follower = result["assembly"]["mates"]
+    cam_dof, follower_dof = cam["dofs"][0]["id"], follower["dofs"][0]["id"]
+    # An eccentric circle (10 mm off its axis) under a flat follower: lift = 0.01·cos θ m.
+    lift = [0.01 * math.cos(math.radians(k)) for k in range(360)]
+    bad = handle_request(session, {"id": "bad", "method": "add_relation", "params": {
+        "handle": state["handle"], "expected_revision": result["revision"],
+        "assembly_id": state["assembly_id"],
+        "relation": {"kind": "cam", "driver_dof_id": follower_dof, "driven_dof_id": cam_dof, "lift": lift}}})
+    assert bad["ok"] is False and bad["error"]["path"] == "relation.driver_dof_id"
+    short = handle_request(session, {"id": "short", "method": "add_relation", "params": {
+        "handle": state["handle"], "expected_revision": result["revision"],
+        "assembly_id": state["assembly_id"],
+        "relation": {"kind": "cam", "driver_dof_id": cam_dof, "driven_dof_id": follower_dof, "lift": lift[:10]}}})
+    assert short["ok"] is False and short["error"]["path"] == "relation.lift"
+    result = mutate(
+        session, state["handle"], result["revision"], "add_relation",
+        assembly_id=state["assembly_id"],
+        relation={"kind": "cam", "driver_dof_id": cam_dof, "driven_dof_id": follower_dof,
+                  "lift": lift, "offset_m": 0.03,
+                  "cam": {"follower": "flat", "profile": {"sketch": "s1"}}},
+    )
+    stored = result["assembly"]["relations"][0]
+    assert stored["kind"] == "cam" and stored["cam"]["follower"] == "flat"
+    angle = 1.234
+    result = mutate(
+        session, state["handle"], result["revision"], "set_dof_value",
+        assembly_id=state["assembly_id"], dof_id=cam_dof, value_rad=angle,
+    )
+    values = {item["dof_id"]: item for item in result["solution"]["dof_values"]}
+    assert values[follower_dof]["value_m"] == pytest.approx(0.03 + 0.01 * math.cos(angle), abs=1e-7)
+    # The interpolation passes through its samples, has no overshoot on a step, and is periodic.
+    assert lift_at(lift, math.radians(90)) == pytest.approx(lift[90])
+    step = [0.0] * 180 + [1.0] * 180
+    assert all(0.0 <= lift_at(step, math.radians(d / 4)) <= 1.0 for d in range(1440))
+    assert lift_at(lift, angle + math.tau) == pytest.approx(lift_at(lift, angle))
+    path = tmp_path / "cam.aether"
+    rpc(session, "save_workspace", handle=state["handle"],
+        expected_revision=result["revision"], path=str(path))
+    loaded = rpc(session, "load_workspace", path=str(path))
+    reopened = rpc(session, "describe_assembly", handle=loaded["handle"],
+                   assembly_id=state["assembly_id"])
+    assert reopened["relations"][0]["lift"] == stored["lift"]
