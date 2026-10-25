@@ -55,3 +55,18 @@ Validation: 66 focused workspace/bridge/Part-version tests, a frozen CAD codec19
 reader refusal of an actual contact archive, and old/new/old byte-identical plain
 archive roundtrips. CAD adopts this through an immutable package; no Animation
 installation, UI or engine deployment changed.
+
+## Source workspace pose corrections — 2026-10-24
+
+Assembly tree solving now follows mates from either grounded endpoint, retaining
+rest transforms, and reports conflicting grounded poses instead of calling them
+satisfied. Floating components keep one directed root. Coupled DOFs resolve in
+dependency order, independent of relation creation order; cyclic relations are
+refused atomically and during file loading. Signed ratios remain the authority
+for reversal. No document fields or archive schema changed.
+
+Validation: 76 workspace/bridge/Part-version tests pass, including all eight mate
+kinds with reversed grounding, offset frames, multi-turn relation chains,
+suppression, conflicting anchors, cycle refusal and save/reopen. CAD will adopt
+this source commit through its immutable codec snapshot. No Animation app release
+or installed runtime is changed.

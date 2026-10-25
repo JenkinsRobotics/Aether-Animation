@@ -629,34 +629,59 @@ class AetherWorkspace:
         ]
         dof_values = self._resolved_dof_values(effective_mates)
         transforms: dict[str, Transform] = {}
-        incoming = {
-            mate["endpoint_b"]["instance_id"]
-            for mate in effective_mates
-        }
-        for instance_id, item in active_instances.items():
-            if item["grounded"] or instance_id not in incoming:
-                transforms[instance_id] = copy.deepcopy(item["rest_transform"])
+        incoming = {mate["endpoint_b"]["instance_id"] for mate in effective_mates}
+        adjacent: dict[str, set[str]] = {key: set() for key in active_instances}
+        for mate in effective_mates:
+            a, b = mate["endpoint_a"]["instance_id"], mate["endpoint_b"]["instance_id"]
+            adjacent[a].add(b)
+            adjacent[b].add(a)
+        # A tree can be anchored at any node. Seed grounded nodes first; only
+        # an entirely floating component keeps its directed root's rest pose.
+        unseen = set(active_instances)
+        floating_roots = 0
+        while unseen:
+            todo = [min(unseen)]
+            component: set[str] = set()
+            while todo:
+                key = todo.pop()
+                if key in component:
+                    continue
+                component.add(key)
+                todo.extend(adjacent[key] - component)
+            unseen -= component
+            anchors = sorted(key for key in component if active_instances[key]["grounded"])
+            if not anchors:
+                anchors = sorted(component - incoming)[:1]
+                floating_roots += len(anchors)
+            for key in anchors:
+                transforms[key] = copy.deepcopy(active_instances[key]["rest_transform"])
         pending = list(effective_mates)
+        conflicts = []
         for _ in range(len(pending) + 1):
             remaining = []
             progressed = False
             for mate in pending:
-                endpoint_a = mate["endpoint_a"]["instance_id"]
-                endpoint_b = mate["endpoint_b"]["instance_id"]
-                if endpoint_a not in active_instances or endpoint_b not in active_instances:
-                    continue
-                if active_instances[endpoint_b]["grounded"]:
-                    continue
-                if endpoint_a not in transforms:
+                a, b = mate["endpoint_a"]["instance_id"], mate["endpoint_b"]["instance_id"]
+                if a in transforms and b in transforms:
+                    expected = self._solve_child_transform(transforms[a], mate, dof_values)
+                    actual = transforms[b]
+                    distance = math.sqrt(sum((x-y)**2 for x, y in zip(expected["position_m"], actual["position_m"])))
+                    alignment = abs(_dot(expected["rotation_quaternion_xyzw"], actual["rotation_quaternion_xyzw"]))
+                    if distance > 1e-8 or abs(1-alignment) > 1e-8:
+                        conflicts.append(mate)
+                elif a in transforms:
+                    transforms[b] = self._solve_child_transform(transforms[a], mate, dof_values)
+                elif b in transforms:
+                    relative = self._solve_child_transform(_identity_transform(), mate, dof_values)
+                    transforms[a] = _compose(transforms[b], _inverse(relative))
+                else:
                     remaining.append(mate)
                     continue
-                transforms[endpoint_b] = self._solve_child_transform(
-                    transforms[endpoint_a], mate, dof_values
-                )
                 progressed = True
             pending = remaining
             if not progressed:
                 break
+        pending += conflicts
         for instance_id, item in active_instances.items():
             transforms.setdefault(instance_id, copy.deepcopy(item["rest_transform"]))
 
@@ -675,7 +700,7 @@ class AetherWorkspace:
             diagnostics.append(
                 self._diagnostic(
                     "solve_unconverged",
-                    "The Assembly mate graph could not be resolved as a tree.",
+                    "The Assembly mate graph could not be resolved as a tree with consistent grounded poses.",
                     [mate["id"] for mate in pending],
                     severity="warning",
                 )
@@ -687,10 +712,7 @@ class AetherWorkspace:
                 for relation in self.relations.values()
             )
         )
-        free_count += 6 * sum(
-            1 for instance_id, item in active_instances.items()
-            if not item["grounded"] and instance_id not in incoming
-        )
+        free_count += 6 * floating_roots
         return {
             "status": "unconverged" if unconverged else "solved",
             "revision": revision or self.revision,
@@ -724,24 +746,29 @@ class AetherWorkspace:
                 value = dof["value_rad"] if kind == DofKind.ROTATION.value else dof["value_m"]
                 values[dof["id"]] = (kind, float(value))
         pending = [relation for relation in self._ordered(self.relations)
-                   if not relation["suppressed"]]
+                   if not relation["suppressed"] and relation["driver_dof_id"] in values
+                   and relation["driven_dof_id"] in values]
+        # Authored dependent values are retained for later removal of a relation;
+        # they are not inputs to its current evaluation. Resolve upstream first.
+        resolved = set(values) - {relation["driven_dof_id"] for relation in pending}
         for _ in range(len(pending) + 1):
             remaining = []
-            progressed = False
             for relation in pending:
-                driver = values.get(relation["driver_dof_id"])
-                driven = values.get(relation["driven_dof_id"])
-                if driver is None or driven is None:
+                if relation["driver_dof_id"] not in resolved:
                     remaining.append(relation)
                     continue
+                driver = values[relation["driver_dof_id"]]
+                driven = values[relation["driven_dof_id"]]
                 offset = relation["offset_rad"] if driven[0] == DofKind.ROTATION.value else relation["offset_m"]
                 coupled = (lift_at(relation["lift"], driver[1]) if relation["kind"] == CAM_RELATION_KIND
                            else relation["ratio"] * driver[1])
                 values[relation["driven_dof_id"]] = (driven[0], coupled + float(offset or 0.0))
-                progressed = True
-            pending = remaining
-            if not progressed:
+                resolved.add(relation["driven_dof_id"])
+            if len(remaining) == len(pending):
+                if remaining:
+                    raise AetherWorkspaceError("validation_error", "relation graph contains a cycle", "relation")
                 break
+            pending = remaining
         return values
 
     def _solve_child_transform(self, parent_world: Transform, mate: dict[str, Any],
@@ -1342,9 +1369,22 @@ class AetherWorkspace:
             raise AetherWorkspaceError("dependency_conflict", "mate DOF is still used by a relation", "mate_id")
         del self.mates[mate_id]
 
+    def _validate_relation_graph(self) -> None:
+        parent_of = {item["driven_dof_id"]: item["driver_dof_id"]
+                     for item in self.relations.values() if not item["suppressed"]}
+        for start in parent_of:
+            seen: set[str] = set()
+            current = start
+            while current in parent_of:
+                if current in seen:
+                    raise AetherWorkspaceError("validation_error", "relation graph contains a cycle", "relation")
+                seen.add(current)
+                current = parent_of[current]
+
     def _add_relation(self, params: dict[str, Any]) -> None:
         relation = self._build_relation(params.get("relation"), assign=True)
         self.relations[relation["id"]] = relation
+        self._validate_relation_graph()
 
     def _update_relation(self, params: dict[str, Any]) -> None:
         value = params.get("relation")
@@ -1354,6 +1394,7 @@ class AetherWorkspace:
         if relation_id not in self.relations:
             raise AetherWorkspaceError("unknown_entity", f"no relation {relation_id!r}")
         self.relations[relation_id] = self._build_relation(value, assign=False)
+        self._validate_relation_graph()
 
     def _build_relation(self, value: object, *, assign: bool) -> dict[str, Any]:
         if not isinstance(value, dict):
@@ -1688,6 +1729,7 @@ class AetherWorkspace:
         for relation_id in sorted(original_relations):
             relation = self._build_relation(original_relations[relation_id], assign=False)
             self.relations[relation_id] = relation
+        self._validate_relation_graph()
         configurations: dict[str, dict[str, Any]] = {}
         for configuration_id, item in self.configurations.items():
             suppressed = item.get("suppressed_instance_ids", [])
