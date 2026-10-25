@@ -14,6 +14,7 @@ def new_project(name):
 
 def project_projection(workspace):
     return {
+        **({"drawings": list(copy.deepcopy(workspace.drawings).values())} if workspace.drawings else {}),
         "id": workspace.workspace_id,
         "name": workspace.name,
         "parts": [
@@ -123,6 +124,12 @@ def edit_project(workspace, action, data):
         workspace.part_definitions[part["id"]] = workspace._build_part_definition(
             updated, assign=False
         )
+    elif action in ("add_drawing", "save_drawing"):
+        from .workspace_drawings import drawing_entry
+        if action == "save_drawing" and data.get("drawing_id") not in workspace.drawings:
+            raise AetherWorkspaceError("unknown_entity", "Drawing not found.")
+        key = data.get("drawing_id") if action == "save_drawing" else workspace._new_id("drawing")
+        workspace.drawings[key] = drawing_entry(key, name.strip(), data.get("document"))
     elif action == "add_assembly":
         key = workspace._new_id("assembly")
         workspace.assemblies[key] = {

@@ -59,7 +59,7 @@ def test_cam_intent_requires_new_reader():
     assert workspace.graph()["schema_version"] == 2
 
 
-@pytest.mark.parametrize("version", [True, False, "1", 1.0, 0, 3, None])
+@pytest.mark.parametrize("version", [True, False, "1", 1.0, 0, 4, None])
 def test_invalid_graph_version_refused(version):
     graph = AetherWorkspace.new(1).graph()
     graph["schema_version"] = version

@@ -39,7 +39,7 @@ ASSEMBLY_MATE_TYPE_IDS: frozenset[str] = frozenset(
 
 FORMAT_NAME = "aether-workspace"
 FORMAT_VERSION = 1
-GRAPH_SCHEMA_VERSION = 2
+GRAPH_SCHEMA_VERSION = 3
 PROJECTION_SCHEMA_VERSION = 1
 _ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
 _EPSILON = 1e-12
@@ -316,6 +316,7 @@ class AetherWorkspace:
     document_settings: dict[str, Any] = field(default_factory=dict)
     part_definitions: dict[str, dict[str, Any]] = field(default_factory=dict)
     assemblies: dict[str, dict[str, Any]] = field(default_factory=dict)
+    drawings: dict[str, dict[str, Any]] = field(default_factory=dict)
     instances: dict[str, dict[str, Any]] = field(default_factory=dict)
     connector_definitions: dict[str, dict[str, Any]] = field(default_factory=dict)
     mates: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -367,8 +368,9 @@ class AetherWorkspace:
         extended = bool(self.contact_sets or self.contacts_enabled or any(
             relation.get("kind") == "cam" for relation in self.relations.values()
         ))
+        from .workspace_drawings import requires_drawing_reader
         result = {
-            "schema_version": GRAPH_SCHEMA_VERSION if extended else 1,
+            "schema_version": 3 if requires_drawing_reader(self) else 2 if extended else 1,
             "document_settings": copy.deepcopy(self.document_settings),
             "workspace_id": self.workspace_id,
             "name": self.name,
@@ -382,6 +384,8 @@ class AetherWorkspace:
             "relations": self._ordered(self.relations),
             "configurations": self._ordered(self.configurations),
         }
+        if self.drawings:
+            result["drawings"] = self._ordered(self.drawings)
         if extended:
             result.update(contact_sets=self._ordered(self.contact_sets),
                           contacts_enabled=self.contacts_enabled)
@@ -1581,7 +1585,7 @@ class AetherWorkspace:
             "core_semantics_version": "1",
             "graph_path": "state/graph.json",
             "graph_sha256": digest,
-            "root_view_ids": sorted(self.assemblies) + sorted(part_id for part_id, part in self.part_definitions.items() if "feature_document" in part),
+            "root_view_ids": sorted(self.drawings) + sorted(self.assemblies) + sorted(part_id for part_id, part in self.part_definitions.items() if "feature_document" in part),
             "display_unit_system": "metric",
         }
         buffer = io.BytesIO()
@@ -1642,7 +1646,7 @@ class AetherWorkspace:
         if not isinstance(value, dict):
             raise AetherWorkspaceError("format_error", "semantic graph must be an object", "state/graph.json")
         version = value.get("schema_version")
-        if type(version) is not int or version not in (1, GRAPH_SCHEMA_VERSION):
+        if type(version) is not int or version not in (1, 2, GRAPH_SCHEMA_VERSION):
             raise AetherWorkspaceError("format_error", "unsupported semantic graph version", "state/graph.json.schema_version")
         try:
             workspace = cls(
@@ -1670,6 +1674,10 @@ class AetherWorkspace:
                     raise AetherWorkspaceError("format_error", "duplicate entity ID", f"state/graph.json.{field_name}[{index}].id")
                 mapping[item["id"]] = copy.deepcopy(item)
             setattr(workspace, field_name, mapping)
+        from .workspace_drawings import read_drawings
+        workspace.drawings = read_drawings(value.get("drawings", []), version)
+        if set(workspace.drawings) & (set(workspace.part_definitions) | set(workspace.assemblies)):
+            raise AetherWorkspaceError("format_error", "Drawing ID collides with another design item.")
         try:
             enabled = value.get("contacts_enabled", False)
             if not isinstance(enabled, bool):
