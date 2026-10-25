@@ -156,3 +156,14 @@ The platform serves these builds using `aether-platform/projects.json`.
 
 The existing product README is retained as `README.pre-split.md` where present.
 Some older paths in historical documentation refer to the former monorepo.
+
+
+## Portable CAD Part22 reader — 2026-10-24 (source only)
+
+The canonical workspace codec accepts embedded CAD Part22 records and retains
+`distanceSide` constraint intent without interpreting CAD geometry. Older Part
+versions remain accepted; Part23 and invalid headers are refused. CAD owns the
+new distance semantics and will consume an immutable codec snapshot. No running
+Animation installation or playback behavior changes here. The 78 focused
+workspace version, reader, joint-pose and bridge tests pass; CAD package/reopen
+qualification is recorded in its own source status before release.
