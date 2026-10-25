@@ -39,7 +39,7 @@ ASSEMBLY_MATE_TYPE_IDS: frozenset[str] = frozenset(
 
 FORMAT_NAME = "aether-workspace"
 FORMAT_VERSION = 1
-GRAPH_SCHEMA_VERSION = 1
+GRAPH_SCHEMA_VERSION = 2
 PROJECTION_SCHEMA_VERSION = 1
 _ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
 _EPSILON = 1e-12
@@ -362,8 +362,13 @@ class AetherWorkspace:
         return copy.deepcopy(self)
 
     def graph(self) -> dict[str, Any]:
-        return {
-            "schema_version": GRAPH_SCHEMA_VERSION,
+        # Older readers ignore unknown fields. Require a new graph version for
+        # contact/cam intent so they refuse it instead of silently dropping it.
+        extended = bool(self.contact_sets or self.contacts_enabled or any(
+            relation.get("kind") == "cam" for relation in self.relations.values()
+        ))
+        result = {
+            "schema_version": GRAPH_SCHEMA_VERSION if extended else 1,
             "document_settings": copy.deepcopy(self.document_settings),
             "workspace_id": self.workspace_id,
             "name": self.name,
@@ -376,9 +381,11 @@ class AetherWorkspace:
             "mates": self._ordered(self.mates),
             "relations": self._ordered(self.relations),
             "configurations": self._ordered(self.configurations),
-            "contact_sets": self._ordered(self.contact_sets),
-            "contacts_enabled": self.contacts_enabled,
         }
+        if extended:
+            result.update(contact_sets=self._ordered(self.contact_sets),
+                          contacts_enabled=self.contacts_enabled)
+        return result
 
     @staticmethod
     def _ordered(mapping: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1593,7 +1600,8 @@ class AetherWorkspace:
     def from_graph(cls, value: object) -> "AetherWorkspace":
         if not isinstance(value, dict):
             raise AetherWorkspaceError("format_error", "semantic graph must be an object", "state/graph.json")
-        if value.get("schema_version") != GRAPH_SCHEMA_VERSION:
+        version = value.get("schema_version")
+        if type(version) is not int or version not in (1, GRAPH_SCHEMA_VERSION):
             raise AetherWorkspaceError("format_error", "unsupported semantic graph version", "state/graph.json.schema_version")
         try:
             workspace = cls(
@@ -1622,7 +1630,11 @@ class AetherWorkspace:
                 mapping[item["id"]] = copy.deepcopy(item)
             setattr(workspace, field_name, mapping)
         try:
-            workspace.contacts_enabled = bool(value.get("contacts_enabled", False))
+            enabled = value.get("contacts_enabled", False)
+            if not isinstance(enabled, bool):
+                raise AetherWorkspaceError("format_error", "expected a boolean",
+                                           "state/graph.json.contacts_enabled")
+            workspace.contacts_enabled = enabled
             workspace._validate_loaded_graph()
         except AetherWorkspaceError as error:
             if error.code == "format_error":

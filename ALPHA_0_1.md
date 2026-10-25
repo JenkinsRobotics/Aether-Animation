@@ -42,3 +42,16 @@ The existing Python animation engine owns evaluation, rigs, constraints and outp
 
 Third-party components and artwork retain their individual licenses and
 attributions. This release does not change those terms.
+
+## Source codec compatibility — 2026-10-24
+
+Workspace graph schema 2 now protects contact sets, enable-all contact intent and
+cam relations from older readers that would otherwise discard them. Plain graphs
+retain schema 1 and byte-identical archive roundtrips. The current reader accepts
+both versions, upgrades legacy unversioned contact intent on save, and refuses
+noninteger/future graph versions and nonboolean contact flags.
+
+Validation: 66 focused workspace/bridge/Part-version tests, a frozen CAD codec19
+reader refusal of an actual contact archive, and old/new/old byte-identical plain
+archive roundtrips. CAD adopts this through an immutable package; no Animation
+installation, UI or engine deployment changed.
