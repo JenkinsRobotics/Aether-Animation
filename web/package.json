@@ -9,9 +9,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@aether/assets": "file:vendor/aether-assets-0.2.0-alpha.28.tgz",
+    "@aether/assets": "file:vendor/aether-assets-0.2.0-alpha.30.tgz",
     "@aether/session": "file:vendor/aether-session-0.2.0-alpha.189.tgz",
-    "@aether/ui": "file:vendor/aether-ui-0.2.0-alpha.172.tgz",
+    "@aether/ui": "file:vendor/aether-ui-0.2.0-alpha.225.tgz",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "three": "^0.180.0"
@@ -24,5 +24,9 @@
     "jsdom": "^25.0.1",
     "typescript": "^5.9.2",
     "vite": "^7.1.7"
+  },
+  "overrides": {
+    "@aether/ui": "$@aether/ui",
+    "@aether/assets": "$@aether/assets"
   }
 }

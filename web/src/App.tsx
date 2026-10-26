@@ -1,3 +1,5 @@
+import { AnimationHistoryPanel } from "./AnimationHistoryPanel";
+import { describeRigEdit, type AnimationEdit } from "./edit-history";
 import { AnimationFileBar } from "./AnimationFileBar";
 import { useContextCommands } from '@aether/ui';
 import { useStudioApplications } from "@aether/session/applications";
@@ -24,6 +26,7 @@ import {
   WorkspaceRibbon,
   type WorkspaceRibbonTab,
   StudioWorkspace as WorkspaceShell,
+  standardAuxiliaryPanels,
   standardWorkspacePanels,
 } from "@aether/ui";
 import type { LayoutPreset, StatusKind, TreeNode, WorkspacePanel } from "@aether/ui";
@@ -91,6 +94,7 @@ export function App() {
   });
   const [rig, setRig] = useState<RigSummary | null>(null);
   const rigRef = useRef<RigSummary | null>(null);
+  const [editHistory, setEditHistory] = useState<AnimationEdit[]>([]);
   const [rawRig, setRawRig] = useState<unknown>(null);
   const handleRef = useRef<string | null>(null);
   const autosave = useRef<AutosaveSession<{ revision: string | null; file: HostedDocument | null }> | null>(null);
@@ -120,7 +124,10 @@ export function App() {
     poseDirty.current = true;
   }, []);
 
-  const adoptRig = useCallback(async (loadedRig: RigSummary, raw: unknown) => {
+  const adoptRig = useCallback(async (loadedRig: RigSummary, raw: unknown, record = true) => {
+    const edit = record && rigRef.current ? describeRigEdit(rigRef.current, loadedRig) : null;
+    if (edit) setEditHistory(previous => [...previous.slice(-99), { id: crypto.randomUUID(), ...edit }]);
+    if (!record) setEditHistory([]);
     rigRef.current = loadedRig;
     setRig(loadedRig);
     setRawRig(raw);
@@ -199,7 +206,7 @@ export function App() {
       }
       if (serial !== bootSerial.current) { session.dispose(); return; }
       handleRef.current = loaded.handle;
-      await adoptRig(loaded.rig, loaded.rig);
+      await adoptRig(loaded.rig, loaded.rig, false);
       if(hosted&&!stored)session.write(JSON.stringify(loaded.rig),true);
       const types = await mateTypes();
       const relations = await relationTypes();
@@ -676,8 +683,8 @@ export function App() {
         style={{ flex: 1, minHeight: 0 }}
         toolbar={toolbar}
         frameToolbar={false}
-        leftPanels={standardWorkspacePanels(leftPanels, { features: "parts" }, documentConnection).filter(panel=>panel.id!=="part-manager")}
-        rightPanels={rightPanels}
+        leftPanels={standardAuxiliaryPanels(standardWorkspacePanels(leftPanels.filter(panel => ["advisor", "parts"].includes(panel.id)), { features: "parts" }, documentConnection, { historyTabStorageKey: "aether-animation.history-tab", history: <AnimationHistoryPanel edits={editHistory}/> }))}
+        rightPanels={[...rightPanels, ...leftPanels.filter(panel => !["advisor", "parts"].includes(panel.id))]}
         defaultOpenLeft={["parts"]}
         defaultOpenRight={["inspector"]}
         bottom={<AnimationFileBar fileActions={fileActions} saveStatus={saveStatus} status={status} connection={documentConnection} parts={rig?.parts.map(part=>part.name)??[]} onSelect={id=>select([id],"single")}/> }
