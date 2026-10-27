@@ -1,3 +1,6 @@
+import { characterRecoveryFile, readCharacterRecovery } from './character-recovery';
+import { prepareSaveRecovery, SaveRecoveryController, downloadRecovery } from '@aether/session/save-recovery';
+import { SaveRecoveryPanel } from '@aether/session/SaveRecoveryPanel';
 import { AnimationHistoryPanel } from "./AnimationHistoryPanel";
 import { describeRigEdit, type AnimationEdit } from "./edit-history";
 import { AnimationFileBar } from "./AnimationFileBar";
@@ -7,7 +10,7 @@ import { studioAgentService } from "@aether/session/agent";
 import { WorkspaceAgent, type AssistantMessage } from "@aether/ui";
 import { useDocumentConnection } from "@aether/session/useDocumentConnection";
 import { documentRequest, encodeDocument, decodeDocument, type HostedDocument } from "@aether/session/documents";
-import { SaveError, AutosaveSession, readRecovery, recoveryKey, sessionOwner } from "@aether/session/autosave";
+import { SaveError, AutosaveSession, recoveryKey, sessionOwner } from "@aether/session/autosave";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Button, FieldRow, Inspector, InspectorSection, InspectorActions,
@@ -77,6 +80,7 @@ const TOOL_ICONS: Record<string, AetherIconName> = {
 
 export function App() {
   const applications = useStudioApplications();
+  const recoveryInput = useRef<HTMLInputElement>(null);
   const [saveStatus, setSaveStatus] = useState('');
   const [agentMessages,setAgentMessages]=useState<AssistantMessage[]>([]);
   const viewportRef = useRef<AnimationViewport | null>(null);
@@ -98,6 +102,8 @@ export function App() {
   const [rawRig, setRawRig] = useState<unknown>(null);
   const handleRef = useRef<string | null>(null);
   const autosave = useRef<AutosaveSession<{ revision: string | null; file: HostedDocument | null }> | null>(null);
+  const [saveGuard, setSaveGuard] = useState<SaveRecoveryController<{revision:string|null;file:HostedDocument|null}> | null>(null);
+  const guardRef = useRef<typeof saveGuard>(null);
   const [hostFile,setHostFile]=useState<HostedDocument|null>(null);
   const bootSerial = useRef(0);
   const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
@@ -155,10 +161,8 @@ export function App() {
     const session=autosave.current;if(!session)throw new Error('Wait for the character to finish loading.');
     await session.flush();if(session.dirty)await session.flush();if(session.dirty)throw new Error('Resolve the save conflict before changing versions.');
   },saveCopy:async()=>{
-    if(!rawRig)throw new Error('Load a character before making a copy.');
-    const serialized=await serializeCharacter(rawRig);
-    const file=await documentRequest<HostedDocument>('animation','create',{name:(hostFile?.name??'Character.anima').replace(/(\.[^.]+)$/,' copy$1'),scope:'personal',data_base64:encodeDocument(serialized.text)});
-    autosave.current?.dispose();location.assign(`/animation/index.html?document=${encodeURIComponent(file.id)}`);
+    if (!guardRef.current) throw new Error('Wait for the character to finish loading.');
+    await guardRef.current.options.copy();
   }});
 
   // ---- engine boot -----------------------------------------------------
@@ -168,21 +172,25 @@ export function App() {
       setStatus("connecting to engine…");
       setStatusKind("busy");
       const hosted=location.pathname.startsWith('/animation/');
-      const owner=hosted?await sessionOwner():'local';
+      const owner=hosted?await sessionOwner(false):'local';
       const query=new URLSearchParams(location.search),id=query.get('document'),branch=query.get('branch')??'Main';
       const stored=hosted&&id?await documentRequest<HostedDocument>('animation','read',{id,branch}):null;
       const draft=query.get('draft')??crypto.randomUUID();
       if(hosted&&!id){query.set('draft',draft);history.replaceState(null,'',`${location.pathname}?${query}`);}
       const keyForBase=(base:{file:HostedDocument|null})=>recoveryKey('animation',owner,hosted?`${base.file?.id??draft}:${branch}`:DEFAULT_CHARACTER);
       const key=keyForBase({file:stored});
-      const recovery=readRecovery<{revision:string|null;file:HostedDocument|null}>(key);
+
       const text=stored?decodeDocument(stored.data_base64!):await fetchCharacterText(DEFAULT_CHARACTER);
       const original=await loadCharacter(text);
+      const selection=prepareSaveRecovery<{revision:string|null;file:HostedDocument|null}>(key,JSON.stringify(original.rig));
+      const recovery=selection.record;
       const latestRevision=hosted?String(stored?.revision??0):fileRevision(DEFAULT_CHARACTER);
       if(serial!==bootSerial.current)return;
+      guardRef.current?.dispose();
       autosave.current?.dispose();
-      const session=new AutosaveSession<{ revision: string | null; file: HostedDocument | null }>({key,base:{revision:latestRevision,file:stored?{id:stored.id,name:stored.name,revision:stored.revision,writable:stored.writable,branch:stored.branch}:null},text:JSON.stringify(original.rig),keyForBase,
+      const session=new AutosaveSession<{ revision: string | null; file: HostedDocument | null }>({key,base:{revision:latestRevision,file:stored?{id:stored.id,name:stored.name,revision:stored.revision,writable:stored.writable,branch:stored.branch}:null},text:JSON.stringify(original.rig),keyForBase,persistentRecovery:true,
         save:async(raw,base)=>{
+          if (hosted && await sessionOwner(false) !== owner) throw new SaveError("Sign in with the account that opened this character.",401);
           const serialized=await serializeCharacter(JSON.parse(raw));
           if(!hosted)return {revision:await saveFile(DEFAULT_CHARACTER,serialized.text,base.revision),file:null};
           if(base.file?.writable===false)throw new SaveError('This document is read only.',403);
@@ -196,15 +204,43 @@ export function App() {
 
         if (state.phase === "saved") { setSaveStatus("Saved"); setStatusKind("ok"); }
         else if (state.phase === "saving") { setSaveStatus("Saving…"); setStatusKind("busy"); }
-        else if (state.message) { setSaveStatus(`${state.message}${state.durable ? " Edits are recoverable in this tab." : ""}`); setStatusKind("warn"); }
+        else if (state.message) { setSaveStatus(`${state.message}${state.durable ? " A recovery copy is kept on this browser." : ""}`); setStatusKind("warn"); }
       });
       let loaded = original;
       if (recovery && (recovery.blocked || recovery.text !== JSON.stringify(original.rig))) {
         const recovered = await serializeCharacter(JSON.parse(recovery.text));
         loaded = await loadCharacter(recovered.text);
         session.recover(recovery, latestRevision !== recovery.base.revision);
+        if (stored?.writable !== false && (stored || !recovery.blocked || [401,403].includes(recovery.blockedStatus ?? 0)))
+          session.reconcile({revision:latestRevision,file:stored},JSON.stringify(original.rig),latestRevision===recovery.base.revision);
       }
       if (serial !== bootSerial.current) { session.dispose(); return; }
+      const guard=new SaveRecoveryController({session,selection,
+        sameBase:(a,b)=>a.revision===b.revision&&a.file?.id===b.file?.id,
+        revision:base=>base.revision??undefined,
+        verify:async()=>{
+          if(hosted&&await sessionOwner(false)!==owner)throw new SaveError('Sign in with the account that opened this character.',401);
+          const base=session.base;
+          if(hosted&&!base.file){
+            if(session.state.phase==='conflict'&&![401,403].includes(session.state.status??0))throw new Error('The first save could not be confirmed. Check My files before making another copy.');
+            return {base,text:JSON.stringify(original.rig)};
+          }
+          const fresh=hosted?await documentRequest<HostedDocument>('animation','read',{id:base.file!.id,branch}):null;
+          if(fresh?.writable===false)throw new SaveError('This character is read only. Save a copy to keep edits.',403);
+          const content=fresh?decodeDocument(fresh.data_base64!):await fetchCharacterText(DEFAULT_CHARACTER);
+          const parsed=await loadCharacter(content);
+          return {base:{file:fresh,revision:hosted?String(fresh!.revision):fileRevision(DEFAULT_CHARACTER)},text:JSON.stringify(parsed.rig)};
+        },
+        download: raw => downloadRecovery(characterRecoveryFile(raw), `${session.base.file?.name ?? 'Character'}.animation-recovery.json`),
+        copy:async()=>{
+          if(!hosted)throw new Error('Download the character to keep a separate local copy.');
+          if(await sessionOwner(false)!==owner)throw new SaveError('Sign in with the account that opened this character.',401);
+          const serialized=await serializeCharacter(JSON.parse(session.text));
+          const file=await documentRequest<HostedDocument>('animation','create',{name:(session.base.file?.name??'Character.character.anima').replace(/(\.[^.]+)$/,' copy$1'),scope:'personal',kind:'file',data_base64:encodeDocument(serialized.text)});
+          location.assign(`/animation/index.html?document=${encodeURIComponent(file.id)}`);
+        },
+      });
+      guardRef.current=guard;setSaveGuard(guard);
       handleRef.current = loaded.handle;
       await adoptRig(loaded.rig, loaded.rig, false);
       if(hosted&&!stored)session.write(JSON.stringify(loaded.rig),true);
@@ -229,7 +265,7 @@ export function App() {
 
   useEffect(() => {
     void boot();
-    return () => { bootSerial.current++; autosave.current?.dispose(); autosave.current = null; };
+    return () => { bootSerial.current++; guardRef.current?.dispose(); autosave.current?.dispose(); autosave.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -432,6 +468,7 @@ export function App() {
       autosave.current.write(JSON.stringify(rawRig));
       await autosave.current.flush();
       if (autosave.current.dirty) await autosave.current.flush();
+      if (autosave.current.dirty) throw new Error("The character still has unsaved changes.");
       setSaveStatus("Saved");
       setStatusKind("ok");
     } catch (error) {
@@ -654,7 +691,7 @@ export function App() {
     />
   );
 
-  const fileActions = <MenuButton label="Document controls" items={[{id:'save',label:'Save character',disabled:!rawRig,icon:<AetherIcon name="save"/>},{id:'assets',label:'Character assets',icon:<AetherIcon name="import"/>},{id:'library',label:'Open library',icon:<AetherIcon name="folder"/>}]} onSelect={id=>{if(id==='save')void save();else if(id==='assets')setWorkspace('assets');else documentConnection.openLibrary?.();}}><AetherIcon name="menu"/></MenuButton>;
+  const fileActions = <MenuButton label="Document controls" items={[{id:'save',label:'Save character',disabled:!rawRig,icon:<AetherIcon name="save"/>},{id:'recovery',label:'Restore recovery file…',disabled:!rawRig,icon:<AetherIcon name="import"/>},{id:'assets',label:'Character assets',icon:<AetherIcon name="import"/>},{id:'library',label:'Open library',icon:<AetherIcon name="folder"/>}]} onSelect={id=>{if(id==='save')void save();else if(id==='recovery')recoveryInput.current?.click();else if(id==='assets')setWorkspace('assets');else documentConnection.openLibrary?.();}}><AetherIcon name="menu"/></MenuButton>;
   // ---- shell -----------------------------------------------------------
   return (
     <div className="app-root aui-studio-app">
@@ -673,6 +710,23 @@ export function App() {
       {relationDraft && rig && <RelationDialog key={relationDraft.relation?.driven??relationDraft.schema.kind} schema={relationDraft.schema} schemas={relationSchemas} relation={relationDraft.relation} rig={rig} onClose={()=>setRelationDraft(null)}
         onApply={async relation=>{const handle=handleRef.current;if(!handle)throw new Error("No character loaded.");const result=await (relationDraft.relation?updateRelation:addRelation)(handle,relation);handleRef.current=result.handle;await adoptRig(result.rig,result.rig);setSelection(new Set([`relation:${relation.driven}`]));}}
         onRemove={relationDraft.relation?async()=>{const handle=handleRef.current;if(!handle)throw new Error("No character loaded.");const result=await removeRelation(handle,relationDraft.relation!.driven);handleRef.current=result.handle;await adoptRig(result.rig,result.rig);setSelection(new Set());}:undefined}/>}
+      <input hidden ref={recoveryInput} type="file" accept=".animation-recovery.json,application/json" aria-label="Restore Animation recovery file" onChange={async event => {
+        const file = event.currentTarget.files?.[0];
+        event.currentTarget.value = '';
+        if (!file) return;
+        try {
+          const raw = readCharacterRecovery(await file.text());
+          // Validate with the product engine before replacing any editor state.
+          const serialized = await serializeCharacter(raw);
+          const loaded = await loadCharacter(serialized.text);
+          handleRef.current = loaded.handle;
+          await adoptRig(loaded.rig, loaded.rig);
+        } catch (error) {
+          setStatus(`Recovery could not be restored: ${(error as Error).message}`);
+          setStatusKind('error');
+        }
+      }}/>
+      <SaveRecoveryPanel controller={saveGuard}/>
       <WorkspaceShell
         workspaceControls={<WorkspaceSwitcher workspaces={ANIMATION_WORKSPACES} workspaceID={workspace} onSelect={setWorkspace}/>}
         toolPosition={workspace === "animate" ? "top" : "bottom"}
