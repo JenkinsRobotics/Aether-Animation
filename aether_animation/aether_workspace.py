@@ -346,6 +346,16 @@ class AetherWorkspace:
         return workspace
 
     @property
+    def kind(self) -> str:
+        """What the document holds: part, assembly, drawing or mixed. Derived, never typed."""
+        present = [name for name, held in (
+            ("part", any("feature_document" in part for part in self.part_definitions.values())),
+            ("assembly", bool(self.instances or self.mates)),
+            ("drawing", bool(self.drawings)),
+        ) if held]
+        return present[0] if len(present) == 1 else "mixed" if present else "part"
+
+    @property
     def revision(self) -> str:
         return str(self.revision_number)
 
@@ -1587,6 +1597,8 @@ class AetherWorkspace:
             "graph_sha256": digest,
             "root_view_ids": sorted(self.drawings) + sorted(self.assemblies) + sorted(part_id for part_id, part in self.part_definitions.items() if "feature_document" in part),
             "display_unit_system": "metric",
+            "app": "cad",
+            "kind": self.kind,
         }
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, "w") as archive:

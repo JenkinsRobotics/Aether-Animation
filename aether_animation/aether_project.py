@@ -17,6 +17,7 @@ def project_projection(workspace):
         **({"drawings": list(copy.deepcopy(workspace.drawings).values())} if workspace.drawings else {}),
         "id": workspace.workspace_id,
         "name": workspace.name,
+        "kind": workspace.kind,
         "parts": [
             {
                 "id": p["id"],
