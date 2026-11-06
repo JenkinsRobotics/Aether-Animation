@@ -1053,9 +1053,9 @@ class AetherWorkspace:
 
         if "feature_document" in value:
             document = value["feature_document"]
-            # Every Part version CAD can still read (part-format.json readable: 1..28), including the
+            # Every Part version CAD can still read (part-format.json readable: 1..29), including the
             # v1 'open-cad-part' header; CAD migrates features on read, the container only carries them.
-            if not isinstance(document, dict) or document.get("format") not in ("aether-part", "open-cad-part") or type(document.get("formatVersion")) is not int or not 1 <= document.get("formatVersion") <= 28 or document.get("documentId") != part_id or not isinstance(document.get("features"), list):
+            if not isinstance(document, dict) or document.get("format") not in ("aether-part", "open-cad-part") or type(document.get("formatVersion")) is not int or not 1 <= document.get("formatVersion") <= 29 or document.get("documentId") != part_id or not isinstance(document.get("features"), list):
                 raise AetherWorkspaceError("format_error", "invalid authored Part projection", "part_definition.feature_document")
             # Geometry validation/evaluation is owned by the canonical CAD Core kernel.
             # The project graph retains this projection once, under its Part definition.
