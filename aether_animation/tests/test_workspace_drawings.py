@@ -42,3 +42,19 @@ def test_invalid_drawing_envelopes_fail_closed(change):
         graph["drawings"][0]["id"] = key
         graph["drawings"][0]["document"]["documentId"] = key
     with pytest.raises(AetherWorkspaceError): AetherWorkspace.from_graph(graph)
+
+
+@pytest.mark.parametrize("version", [3, 4, 5])
+def test_newer_drawing_intent_survives_container_save_and_reopen(version):
+    workspace = new_project("Machine")
+    document = drawing()
+    document["formatVersion"] = version
+    document["sheets"][0]["annotations"] = [{
+        "id": "dimension", "kind": "point-distance" if version == 5 else "radius",
+        "viewId": "top", "pointsMm": [[0, 0], [20, 10]], "decimals": 2,
+        "positionMm": [30, 20], "atMm": [10, 0],
+    }]
+    edit_project(workspace, "add_drawing", {"name": "Drawing", "document": document})
+    restored = AetherWorkspace.from_bytes(workspace.to_bytes()[0])
+    assert restored.drawings == workspace.drawings
+    assert next(iter(restored.drawings.values()))["document"]["formatVersion"] == version
