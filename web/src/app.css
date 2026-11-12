@@ -6,7 +6,6 @@ body {
   font-family: var(--aether-font-family);
   overflow: hidden;
 }
-.app-root { display: flex; flex-direction: column; height: 100vh; }
 .app-brand { font-size: 13px; letter-spacing: 0.04em; }
 .app-project { color: var(--aether-color-text-dim); font-size: 12px; }
 .app-viewport { position: absolute; inset: 0; }
@@ -38,9 +37,8 @@ body {
 .mate-row { display: flex; align-items: center; gap: 8px; color: var(--aether-color-text-dim); }
 .mate-actions { display: flex; gap: 8px; justify-content: flex-end; }
 
-.animation-view-cube { position: absolute; right: 16px; top: 16px; z-index: 6; }
 .app-brand { white-space: nowrap; }
 @media (max-width: 1000px) { .app-project { display: none; } }
 @media (max-width: 780px) { .app-brand { display: none; } }
-
-.aui-shell[data-design="studio"] .animation-view-cube { top:calc(var(--aui-studio-header-height,56px) + 82px); right:var(--aui-workspace-inset-right,12px); }
+.animation-status { display: inline-flex; align-items: center; gap: 6px; color: var(--aether-color-text-dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 42ch; }
+.animation-tab-note, .animation-drive-note { margin: 12px; color: var(--aether-color-text-dim); font-size: 12px; }

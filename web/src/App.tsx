@@ -1,11 +1,9 @@
-import {documentURL,isStudioHosted} from '@aether/session/home/runtime';
-import {isLocalDocument} from '@aether/session/home/runtime';
+import { documentURL, isLocalDocument, isStudioHosted } from '@aether/session/home/runtime';
 import { characterRecoveryFile, readCharacterRecovery } from './character-recovery';
 import { prepareSaveRecovery, SaveRecoveryController, downloadRecovery } from '@aether/session/save-recovery';
 import { SaveRecoveryPanel } from '@aether/session/SaveRecoveryPanel';
 import { AnimationHistoryPanel } from "./AnimationHistoryPanel";
 import { describeRigEdit, type AnimationEdit } from "./edit-history";
-import { AnimationFileBar } from "./AnimationFileBar";
 import { useContextCommands } from '@aether/ui';
 import { useStudioApplications } from "@aether/session/applications";
 import { studioAgentService } from "@aether/session/agent";
@@ -16,25 +14,13 @@ import { SaveError, AutosaveSession, recoveryKey, sessionOwner } from "@aether/s
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Button, FieldRow, Inspector, InspectorSection, InspectorActions,
-  AetherIcon,
-  StudioDocumentBar as DocumentBar,
-  WorkspaceSwitcher, MenuButton,
-  StudioModeButton,
-  WorkspaceWindowMenu,
-  StatusDot,
-  TreePanel,
-  ViewportCanvas,
-  ViewportNavigationCube,
-  StudioCameraControl,
-  type ViewportOrientation,
-  type AetherIconName,
-  WorkspaceRibbon,
-  type WorkspaceRibbonTab,
-  StudioWorkspace as WorkspaceShell,
-  standardAuxiliaryPanels,
-  standardWorkspacePanels,
+  AetherIcon, BottomPanel, DocumentTabBrowser, DriveBrowser, FileIcon, MenuButton, NewFileDialog,
+  StandardAppShell, StatusDot, TreePanel, ViewportCanvas, ViewportNavigationCube,
+  type ViewportOrientation, type AetherIconName, type WorkspaceRibbonTab,
 } from "@aether/ui";
-import type { LayoutPreset, StatusKind, TreeNode, WorkspacePanel } from "@aether/ui";
+import type { LayoutPreset, StatusKind, TreeNode } from "@aether/ui";
+import { createNativeFile } from "@aether/session/library/create-native-file";
+import { driveRequest, editorURL, fileIcon, fileType, type DriveFile } from "@aether/session/library/drive-api";
 import {
   addMate,
   relationTypes, addRelation, updateRelation, removeRelation,
@@ -122,6 +108,10 @@ export function App() {
   const [mateBusy, setMateBusy] = useState(false);
   const [relationSchemas,setRelationSchemas]=useState<RelationTypeSchema[]>([]);
   const [relationDraft,setRelationDraft]=useState<{schema:RelationTypeSchema;relation?:RelationSummary}|null>(null);
+  const [timelineOpen, setTimelineOpen] = useState(() => workspace === "animate");
+  const [grid, setGrid] = useState(true);
+  const gridRef = useRef(grid); gridRef.current = grid;
+  const [creating, setCreating] = useState(false);
 
   const choosePreset = useCallback((next: LayoutPreset) => {
     localStorage.setItem(PRESET_KEY, next);
@@ -575,69 +565,11 @@ export function App() {
     </InspectorSection></Inspector>
   );
 
-  const leftPanels: WorkspacePanel[] = [
-    {id:'advisor',title:'AI advisor',icon:null,content:<WorkspaceAgent service={studioAgentService} app="animation" contextText={JSON.stringify(rawRig)} detail={hostFile?.name??'Character'} messages={agentMessages} onMessages={setAgentMessages}/>},
-    {
-      id: "character",
-      title: "Character",
-      icon: <AetherIcon name="aether" />,
-      content: characterPanel,
-    },
-    {
-      id: "parts", collection: true,
-      title: "Parts",
-      icon: <AetherIcon name="items" />,
-      content: (
-        <TreePanel ariaLabel="Parts" nodes={partNodes} selectedIDs={selection} onSelect={select} />
-      ),
-    },
-    {
-      id: "mates", collection: true,
-      title: "Mates",
-      icon: <AetherIcon name="mate" />,
-      content: (
-        <TreePanel ariaLabel="Mates"
-          nodes={mateNodes}
-          selectedIDs={selection}
-          onSelect={select}
-          emptyState="no mates — arm a mate tool"
-        />
-      ),
-    },
-    {id:"relations",title:"Relations",collection:true,icon:<AetherIcon name="link"/>,content:<TreePanel ariaLabel="Relations" nodes={relationNodes} selectedIDs={selection} onSelect={select} emptyState="No relations — choose a relation in the ribbon."/>},
-    {
-      id: "clips", collection: true,
-      title: "Clips",
-      icon: <AetherIcon name="play" />,
-      content: (
-        <TreePanel ariaLabel="Clips"
-          nodes={clipNodes}
-          selectedIDs={new Set(activeClip ? [`clip:${activeClip.name}`] : [])}
-          onSelect={(ids) => {
-            const id = ids[ids.length - 1];
-            if (id?.startsWith("clip:")) chooseClip(id.slice(5));
-          }}
-          emptyState="no clips in this character"
-        />
-      ),
-    },
-  ];
-
-  const rightPanels: WorkspacePanel[] = [
-    { id: "inspector", title: "Inspector", icon: <AetherIcon name="document" />, content: inspector },
-    {
-      id: "pose",
-      title: "Pose",
-      icon: <AetherIcon name="settings" />,
-      content: <PosePanel dofs={dofs} onChange={onDofChange} onReset={onDofReset} />,
-    },
-  ];
-
   // ---- ribbon ----------------------------------------------------------
   // The shared workspace ribbon draws it; this app only declares what the
   // tools are and what they do (see dev/briefings/tasks/Aether_UI_Consolidation.md).
-  const ribbonTabs: WorkspaceRibbonTab[] =
-    workspace === "modeling"
+  const tabsFor = (ws: string): WorkspaceRibbonTab[] =>
+    ws === "modeling"
       ? [{
           id: "assemble", label: "Assemble",
           groups: [
@@ -652,7 +584,7 @@ export function App() {
             ] },
           ],
         }]
-      : workspace === "animate"
+      : ws === "animate"
         ? [{ id: "pose", label: "Pose", groups: [
             { id: "pose", label: "Pose", tools: [{ id: "pose-reset", label: "Reset", icon: <AetherIcon name="undo" /> }] },
           ] }]
@@ -678,37 +610,47 @@ export function App() {
     if (id === "character-save") void save();
   };
 
-  const toolbar = (
-    <WorkspaceRibbon compactTools defaultDensity="compact"
-      workspaces={[]}
-      workspaceID={workspace}
-      onWorkspaceSelect={setWorkspace}
-      tabs={ribbonTabs}
-      activeTabID={ribbonTabs[0].id}
-      onTabSelect={() => {}}
-      onCommand={runCommand}
-      workspaceLayout="column"
-      appearance="glass"
-      moreLabel="Toolbar options"
-    />
-  );
+  const ribbonTabs = tabsFor(workspace);
 
   const fileActions = <MenuButton label="Document controls" items={[{id:'save',label:'Save character',disabled:!rawRig,icon:<AetherIcon name="save"/>},{id:'recovery',label:'Restore recovery file…',disabled:!rawRig,icon:<AetherIcon name="import"/>},{id:'assets',label:'Character assets',icon:<AetherIcon name="import"/>},{id:'library',label:'Open library',icon:<AetherIcon name="folder"/>}]} onSelect={id=>{if(id==='save')void save();else if(id==='recovery')recoveryInput.current?.click();else if(id==='assets')setWorkspace('assets');else documentConnection.openLibrary?.();}}><AetherIcon name="menu"/></MenuButton>;
+
+  const allCommands = [...new Map((["assets", "modeling", "animate"] as const).flatMap(ws => tabsFor(ws)).flatMap(tab => tab.groups.flatMap(group =>
+    group.tools.map(tool => [tool.id, { id: tool.id, label: tool.label, icon: tool.icon, category: `${tab.label} · ${group.label}` }] as const)))).values()];
+  const chooseWorkspace = (id: string) => { setWorkspace(id); if (id === "animate") setTimelineOpen(true); };
+  const togglePlay = () => {
+    if (!playing && activeClip && timeRef.current >= activeClip.duration_s) timeRef.current = 0;
+    setPlaying((current) => !current);
+  };
+  const runTray = (id: string) => {
+    if (id === "timeline") setTimelineOpen(open => !open);
+    else if (id === "play") togglePlay();
+    else if (id === "fit") viewportRef.current?.fitView();
+    else if (id === "grid") setGrid(shown => { viewportRef.current?.setGridVisible(!shown); return !shown; });
+    else if (id === "recovery") recoveryInput.current?.click();
+    else if (id === "library") documentConnection.openLibrary?.();
+    else runCommand(id);
+  };
+  const characterName = rig ? rig.identity.display_name ?? rig.identity.name : "Untitled character";
+  const rigTree: TreeNode[] = [
+    { id: "group:parts", label: `Parts (${partNodes.length})`, icon: <AetherIcon name="items" />, children: partNodes },
+    { id: "group:mates", label: `Mates (${mateNodes.length})`, icon: <AetherIcon name="mate" />, children: mateNodes },
+    { id: "group:relations", label: `Relations (${relationNodes.length})`, icon: <AetherIcon name="link" />, children: relationNodes },
+    { id: "group:clips", label: `Clips (${clipNodes.length})`, icon: <AetherIcon name="play" />, children: clipNodes },
+  ];
+  const drive = isStudioHosted()
+    ? <DriveBrowser documentID={hostFile?.id ?? null} app="animation" documentNoun="character" request={driveRequest} flush={documentConnection.flush}
+        describe={f => ({ icon: <FileIcon icon={fileIcon(f as DriveFile)} />, type: fileType(f as DriveFile) })} onOpen={f => { location.assign(editorURL(f as DriveFile)); }}
+        createItems={[{ id: "character", label: "New character…" }]} onCreate={async (_kind, characterFile, destination) => {
+          await documentConnection.flush();
+          const created = await createNativeFile<{ id: string }>("animation", "character", characterFile, destination, "drive");
+          location.assign(documentURL(created.id));
+        }} />
+    : <p className="animation-drive-note">Connect to Aether Studio to browse Drive.</p>;
+
   // ---- shell -----------------------------------------------------------
+  // The locked Aether app shell (StandardAppShell): Animation supplies content only.
   return (
-    <div className="app-root aui-studio-app">
-      <DocumentBar defaultHeaderPins={["theme","comments","apps","share"]} application={{ apps: applications, id: "animation", name: "Aether Animation" }}
-        documentName={rig ? rig.identity.display_name ?? rig.identity.name : "Untitled character"}
-        documentState={<StatusDot kind={statusKind} />}
-        trailing={
-          <>
-            <Button onClick={save} disabled={!rawRig}>
-              Save
-            </Button>
-          </>
-        }
-        viewControls={<><StudioModeButton preset={preset} onChange={choosePreset} /><WorkspaceWindowMenu /></>}
-      />
+    <>
       {relationDraft && rig && <RelationDialog key={relationDraft.relation?.driven??relationDraft.schema.kind} schema={relationDraft.schema} schemas={relationSchemas} relation={relationDraft.relation} rig={rig} onClose={()=>setRelationDraft(null)}
         onApply={async relation=>{const handle=handleRef.current;if(!handle)throw new Error("No character loaded.");const result=await (relationDraft.relation?updateRelation:addRelation)(handle,relation);handleRef.current=result.handle;await adoptRig(result.rig,result.rig);setSelection(new Set([`relation:${relation.driven}`]));}}
         onRemove={relationDraft.relation?async()=>{const handle=handleRef.current;if(!handle)throw new Error("No character loaded.");const result=await removeRelation(handle,relationDraft.relation!.driven);handleRef.current=result.handle;await adoptRig(result.rig,result.rig);setSelection(new Set());}:undefined}/>}
@@ -729,47 +671,66 @@ export function App() {
         }
       }}/>
       <SaveRecoveryPanel controller={saveGuard}/>
-      <WorkspaceShell
-        workspaceControls={<WorkspaceSwitcher workspaces={ANIMATION_WORKSPACES} workspaceID={workspace} onSelect={setWorkspace}/>}
-        toolPosition={workspace === "animate" ? "top" : "bottom"}
-        preset={preset}
-        toolbarSpan="center" pinnedPanels={["parts"]}
-        preservePanelContent
-        storageKey="aether.animation.panels.studio-v1"
-        style={{ flex: 1, minHeight: 0 }}
-        toolbar={toolbar}
-        frameToolbar={false}
-        leftPanels={standardAuxiliaryPanels(standardWorkspacePanels(leftPanels.filter(panel => ["advisor", "parts"].includes(panel.id)), { features: "parts" }, documentConnection, { historyTabStorageKey: "aether-animation.history-tab", history: <AnimationHistoryPanel edits={editHistory}/> }))}
-        rightPanels={[...rightPanels, ...leftPanels.filter(panel => !["advisor", "parts"].includes(panel.id))]}
-        defaultOpenLeft={["parts"]}
-        defaultOpenRight={["inspector"]}
-        bottom={<AnimationFileBar fileActions={fileActions} saveStatus={saveStatus} status={status} connection={documentConnection} parts={rig?.parts.map(part=>part.name)??[]} onSelect={id=>select([id],"single")}/> }
-        centerBottom={
-          workspace === "animate" ? (
-            <TimelinePanel
-              clip={activeClip}
-              timeS={timeS}
-              playing={playing}
-              onSeek={(time) => {
-                timeRef.current = time;
-                setTimeS(time);
-                setPlaying(false);
-                requestPose();
-              }}
-              onTogglePlay={() => {
-                if (
-                  !playing &&
-                  activeClip &&
-                  timeRef.current >= activeClip.duration_s
-                ) {
-                  timeRef.current = 0;
-                }
-                setPlaying((current) => !current);
-              }}
-            />
-          ) : undefined
-        }
-
+      {creating && <NewFileDialog title="New character" directory="My files" onClose={() => setCreating(false)} onCreate={async name => {
+        if (!documentConnection.openDocument) throw new Error("Connect to Studio to create a library character.");
+        await documentConnection.flush();
+        const created = await createNativeFile<{ id: string }>("animation", "character", name, { scope: "personal", parent: null });
+        await documentConnection.openDocument(created.id); setCreating(false);
+      }}/>}
+      <StandardAppShell className="animation-app" application={{ apps: applications, id: "animation", name: "Aether Animation" }}
+        documentName={characterName} documentMenu={fileActions}
+        documentState={<span className="animation-status" role="status"><StatusDot kind={statusKind} /> {[saveStatus, status].filter(Boolean).join(" · ")}</span>}
+        commands={allCommands} onCommand={runCommand} layout={preset} onLayoutChange={choosePreset}
+        toolbar={{ workspaces: ANIMATION_WORKSPACES, workspaceID: workspace, onWorkspaceSelect: chooseWorkspace,
+          tabs: ribbonTabs, activeTabID: ribbonTabs[0].id, onTabSelect: () => {}, onCommand: runCommand }}
+        tree={{ title: "Rig", icon: <AetherIcon name="mate" />, content:
+          <TreePanel ariaLabel="Rig" title={characterName} nodes={rigTree}
+            selectedIDs={new Set([...selection, ...(activeClip ? [`clip:${activeClip.name}`] : [])])}
+            onSelect={(ids, mode) => {
+              const id = ids[ids.length - 1];
+              if (id?.startsWith("clip:")) chooseClip(id.slice(5));
+              else select(ids.filter(entry => !entry.startsWith("group:") && !entry.startsWith("clip:")), mode);
+            }} emptyState="Loading the character…" /> }}
+        advisor={<WorkspaceAgent service={studioAgentService} app="animation" contextText={JSON.stringify(rawRig)} detail={hostFile?.name??'Character'} messages={agentMessages} onMessages={setAgentMessages}/>}
+        connection={documentConnection} historyTabStorageKey="aether-animation.history-tab" history={<AnimationHistoryPanel edits={editHistory}/>}
+        files={{ local: { label: "This character", icon: <AetherIcon name="file-character" />, content:
+            <DocumentTabBrowser title="Character contents" rootLabel={hostFile?.name ?? characterName} label="Character"
+              tabs={[{ id: documentConnection.key, label: characterName, detail: `Aether Animation · ${rig?.parts.length ?? 0} parts · ${rig?.clips.length ?? 0} clips`, icon: <AetherIcon name="file-character" />, current: true }]}
+              onAdd={() => setCreating(true)} onReorder={() => {}} onDetach={() => {}} /> }, drive }}
+        objectTabs={{
+          inspector,
+          properties: characterPanel,
+          appearance: <p className="animation-tab-note">Parts keep the materials of their imported models. Appearance editing belongs to the modelling tool.</p>,
+          transform: <PosePanel dofs={dofs} onChange={onDofChange} onReset={onDofReset} />,
+          effects: <p className="animation-tab-note">No effects apply to rigs yet.</p>,
+        }}
+        centerTray={{ onAction: runTray,
+          tools: [
+            { id: "play", label: playing ? "Pause clip" : "Play clip", icon: <AetherIcon name={playing ? "pause" : "play"} />, pressed: playing, disabled: !activeClip },
+            { id: "pose-reset", label: "Reset pose", icon: <AetherIcon name="undo" /> },
+          ],
+          toggles: [{ id: "timeline", label: "Timeline", icon: <AetherIcon name="timeline" />, pressed: timelineOpen }],
+          windowCommands: [
+            { id: "character-save", label: "Save character", icon: <AetherIcon name="save" />, disabled: !rawRig },
+            { id: "recovery", label: "Restore recovery file…", icon: <AetherIcon name="import" />, disabled: !rawRig },
+            { id: "character-reload", label: "Reload character", icon: <AetherIcon name="history" /> },
+            { id: "library", label: "Open library", icon: <AetherIcon name="folder" /> },
+          ] }}
+        environment={{ onSelect: runTray, actions: [
+          { id: "fit", label: "Fit view", icon: <AetherIcon name="fit" /> },
+          { id: "grid", label: "Show grid", icon: <AetherIcon name="grid-3" />, pressed: grid },
+        ] }}
+        cube={{ orientation: cameraOrientation, content: <ViewportNavigationCube appearance="studio" orientation={cameraOrientation}
+          onSelectView={(view) => viewportRef.current?.setStandardView(view)}
+          onFit={() => viewportRef.current?.fitView()}
+          onNudge={(horizontal, vertical) => viewportRef.current?.nudgeView(horizontal, vertical)}
+          onRoll={(turns) => viewportRef.current?.rollView(turns)} /> }}
+        bottom={timelineOpen ? <BottomPanel ariaLabel="Bottom editors" activeID="timeline" onSelect={() => {}} onCollapsedChange={collapsed => { if (collapsed) setTimelineOpen(false); }} tabs={[
+          { id: "timeline", label: activeClip ? `Timeline · ${activeClip.name}` : "Timeline", icon: <AetherIcon name="timeline" />, content:
+            <TimelinePanel clip={activeClip} timeS={timeS} playing={playing}
+              onSeek={(time) => { timeRef.current = time; setTimeS(time); setPlaying(false); requestPose(); }}
+              onTogglePlay={togglePlay} /> },
+        ]} /> : undefined}
       >
         <ViewportCanvas
           className="app-viewport"
@@ -793,6 +754,7 @@ export function App() {
             });
             viewportRef.current = viewport;
             viewport.setOrientationHandler(setCameraOrientation);
+            viewport.setGridVisible(gridRef.current);
             // The shared shell retains this canvas across layout changes.
             // A fresh mount still hydrates from the active engine projection.
             const current = rigRef.current;
@@ -809,13 +771,6 @@ export function App() {
             };
           }}
         />
-        <div className="animation-view-cube"><StudioCameraControl>
-          <ViewportNavigationCube orientation={cameraOrientation}
-            onSelectView={(view) => viewportRef.current?.setStandardView(view)}
-            onFit={() => viewportRef.current?.fitView()}
-            onNudge={(horizontal, vertical) => viewportRef.current?.nudgeView(horizontal, vertical)}
-            onRoll={(turns) => viewportRef.current?.rollView(turns)} /></StudioCameraControl>
-        </div>
         {mateDraft ? (
           <MateDialog
             draft={mateDraft}
@@ -826,7 +781,7 @@ export function App() {
             busy={mateBusy}
           />
         ) : null}
-      </WorkspaceShell>
-    </div>
+      </StandardAppShell>
+    </>
   );
 }

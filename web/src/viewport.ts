@@ -45,6 +45,8 @@ export class AnimationViewport {
     this.orbit.pitch = Math.max(-Math.PI / 2 + 0.00001, Math.min(Math.PI / 2 - 0.00001, this.orbit.pitch + vertical * Math.PI / 12));
   }
 
+  setGridVisible(visible: boolean): void { this.grid.visible = visible; }
+
   rollView(quarterTurns: number): void { this.cameraRoll -= quarterTurns * Math.PI / 2; }
 
   fitView(): void {
