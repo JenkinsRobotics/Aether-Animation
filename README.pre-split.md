@@ -1,5 +1,10 @@
 # Aether Animation
 
+> Historical pre-split description. The combined avatar/animatronics scope below
+> was superseded on November 7, 2026 by [PRODUCT_SCOPE.md](PRODUCT_SCOPE.md).
+> Animation now focuses on physical rigs; Aether Avatar is a separate planned
+> product. Preserve this file as history, not as current feature ownership.
+
 The Aether ecosystem's unified motion, avatars, and animatronics product:
 import a character, define its movable structure, animate it on a timeline,
 preview it, and route the same evaluated trajectories to physical hardware.

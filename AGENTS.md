@@ -1,3 +1,13 @@
+## Product scope — Jonathan, 2026-11-07
+
+Read `PRODUCT_SCOPE.md` before expanding features. Aether Animation focuses on
+animatronics, physical rig control and digital representation of the mechanism.
+Digital avatar agents and VTuber presentation belong to the separately planned
+Aether Avatar repository, which Jonathan will create. Existing formats and
+reusable code remain supported; this is not a rename or migration instruction.
+Distinguish commanded, simulated and measured hardware state. This scope update
+does not change the existing framework/CAD/Map release priorities.
+
 ## Independent app releases — Jonathan, 2026-10-24
 
 This repository is the authoritative source for this app. Develop on `alpha-0.1`.
@@ -54,3 +64,12 @@ Read `SOURCE_HISTORY.json` for preserved ancestry. The GitHub origin is configur
 Original architecture contracts are preserved in the original Aether Studio
 checkout. Web frontends remain React/TypeScript. Native desktop packaging is
 planned; this extraction does not add Tauri or replace engines with Rust.
+
+## Product-owned home — 2026-10-28
+
+The app owns its home-page content, actions and destinations. Use the shared
+`@aether/session/home` controller and Aether UI components for consistency; do not
+add product actions to Studio. Studio supplies server files, identity and PDM.
+Hosted pages never request local folders or install app-drawer clients. Standalone
+homes use the local-file adapter; engine availability is a separate capability.
+See `../AetherStudio/dev/rebuild/app-owned-homes/README.md` for runtime boundaries.

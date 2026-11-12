@@ -11,7 +11,7 @@
   </picture>
 </h1>
 
-<p align="center">Animate characters and animatronics, then play the motion on real servos.</p>
+<p align="center">Animatronics and rig control: model, rehearse and operate physical mechanisms.</p>
 
 <p align="center">
   <a href="https://github.com/JenkinsRobotics/Aether-Animation/releases/tag/v0.1.0-alpha.1"><img alt="Alpha 0.1" src="https://img.shields.io/badge/release-v0.1.0--alpha.1-d29922"></a>
@@ -19,7 +19,7 @@
   <a href="https://jenkinsrobotics.github.io/Aether-Animation/"><img alt="Website" src="https://img.shields.io/badge/site-Aether--Animation-1f6feb"></a>
 </p>
 
-Import a character or robot, define how it moves, animate it on a timeline and send the same evaluated motion to a 3D preview, a 2D character, or real servos and controllers. The flagship of the Aether apps. An open alternative to Bottango.
+Aether Animation focuses on animatronics, physical rig control and their digital representation. Its intended workflow is to import a mechanism, define joints and limits, map and calibrate actuators, rehearse motion, operate hardware and inspect feedback. Digital avatar agents and VTuber presentation belong to the separately planned Aether Avatar application. Hardware qualification and measured-state digital-twin workflows remain incomplete in this alpha. An open alternative to Bottango.
 
 > **Alpha 0.1 — early access.** Aether Animation is alpha software: features are incomplete,
 > file formats may change between alphas, and it is not yet qualified for production
@@ -30,7 +30,7 @@ Import a character or robot, define how it moves, animate it on a timeline and s
 ### Works today
 
 - ✅ **One animation engine** — Rigs with mates, joint limits and relations; kinematics (including DH chains); pose resolution, validation and evaluation in a renderer-independent engine.
-- ✅ **The .anima format** — Characters and scenes saved in a versioned, documented format with validation and migration.
+- ✅ **The .anima format** — Mechanism rigs and scenes saved in a versioned, documented format with validation and migration; existing character filenames remain supported.
 - ✅ **Headless show playback** — Scenes play without the editor: clips, poses, waits, event gates, variables and branches, loops and deterministic parallel tracks.
 - ✅ **Hardware wire protocol** — A versioned wire protocol with a simulator and serial transport, so output can be proven before it reaches a servo.
 - ✅ **Web workspace** — The animation workspace on the shared Aether interface: viewport, pose panel, mate and relation dialogs and a timeline.
@@ -45,9 +45,10 @@ Import a character or robot, define how it moves, animate it on a timeline and s
 ### Planned
 
 - 🗺️ **Servo and controller drivers** — Hobby servos and PCA9685 first, then steppers, DYNAMIXEL and custom channels.
-- 🗺️ **Audio and video sync** — Waveforms, media tracks and lip-sync timing.
-- 🗺️ **Puppeteering** — Record live input from controllers onto tracks, with layering and smoothing.
+- 🗺️ **Audio and display sync** — Coordinate sound and physical display cues with mechanism motion, including animatronic lip-sync timing.
+- 🗺️ **Rig puppeteering** — Map live controller input to mechanism controls and record it onto tracks, with layering and smoothing.
 - 🗺️ **Advanced motion** — Pose blending, look-at, inverse kinematics and velocity-aware motion planning.
+- 🗺️ **Digital-twin feedback** — Compare requested, simulated and measured joint state, with calibration, connection health and stale-feedback indicators.
 
 ## Built-in AI · Planned
 
@@ -66,7 +67,7 @@ Example: “Blink both eyes twice over one second, then turn the head 20° to th
 Aether Animation keeps its core features on a single machine. Connect it to
 [Aether Studio](https://jenkinsrobotics.github.io/AetherStudio/), your own server, and it gains what a
 team needs: access from any device, built-in AI, PDM with versions, branches and
-releases, and multi-user sharing, comments and tasks. Characters, scenes and media live in Drive; shows deploy to players on the network; the team shares rigs and reviews performances together.
+releases, and multi-user sharing, comments and tasks. Mechanism documents, scenes and media can live in Drive; the team shares rigs and reviews motion together. Hardware deployment and feedback are separately qualified capabilities.
 
 ## What every Aether app brings
 
@@ -85,7 +86,7 @@ releases, and multi-user sharing, comments and tasks. Characters, scenes and med
 |---|---|---|
 | Alpha 0.1 | Engine and format | The animation engine, .anima files, headless playback and the wire protocol with its simulator. |
 | Alpha 0.2 | Author on the timeline | Rig, joint and keyframe editing in the web workspace. |
-| Beta | First servo | Actuator mapping and live output to a real servo, safely armed. |
+| Beta | First qualified rig | Actuator mapping, calibration, arm/disarm and live output to real hardware, with measured feedback where supported. |
 
 ## Get started
 
@@ -105,7 +106,7 @@ See the [website](https://jenkinsrobotics.github.io/Aether-Animation/) for the f
 | | App | What it's for | Links |
 |---|---|---|---|
 | <img src="assets/branding/suite/aether-cad-icon.png" width="32" alt=""> | Aether CAD | 3D parametric parts, assemblies and production drawings. | [Site](https://jenkinsrobotics.github.io/Aether-CAD/) · [GitHub](https://github.com/JenkinsRobotics/Aether-CAD) |
-| <img src="assets/branding/suite/aether-animation-icon.png" width="32" alt=""> | **Aether Animation** | **Animate characters and animatronics, then play the motion on real servos.** · you are here | [Site](https://jenkinsrobotics.github.io/Aether-Animation/) · [GitHub](https://github.com/JenkinsRobotics/Aether-Animation) |
+| <img src="assets/branding/suite/aether-animation-icon.png" width="32" alt=""> | **Aether Animation** | **Animatronics and rig control: model, rehearse and operate physical mechanisms.** · you are here | [Site](https://jenkinsrobotics.github.io/Aether-Animation/) · [GitHub](https://github.com/JenkinsRobotics/Aether-Animation) |
 | <img src="assets/branding/suite/aether-map-icon.png" width="32" alt=""> | Aether Map | Projection mapping and unattended show playback on Raspberry Pi players. | [Site](https://jenkinsrobotics.github.io/Aether-Map/) · [GitHub](https://github.com/JenkinsRobotics/Aether-Map) |
 | <img src="assets/branding/suite/aether-sketch-icon.png" width="32" alt=""> | Aether Sketch | Drawing and sketching — clean vector paths today, expressive brushes next. | [Site](https://jenkinsrobotics.github.io/Aether-Sketch/) · [GitHub](https://github.com/JenkinsRobotics/Aether-Sketch) |
 | <img src="assets/branding/suite/aether-io-icon.png" width="32" alt=""> | Aether IO | Electronics and wiring for motion hardware. | [Site](https://jenkinsrobotics.github.io/Aether-IO/) · [GitHub](https://github.com/JenkinsRobotics/Aether-IO) |
@@ -115,6 +116,14 @@ See the [website](https://jenkinsrobotics.github.io/Aether-Animation/) for the f
 ---
 
 ## Developer notes
+
+## Product scope — November 7, 2026
+
+Read [PRODUCT_SCOPE.md](PRODUCT_SCOPE.md) for the animatronics/rig-control
+workflow, the separate Aether Avatar scope, character-pack ownership and the
+proposed JaegerAI/JaegerAgent integration. Requested, simulated and measured
+hardware state are distinct; complete digital-twin feedback remains planned.
+The historical migration notes below do not expand this product boundary.
 
 ## GitHub checkout handoff — 2026-10-10
 
