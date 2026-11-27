@@ -24,3 +24,5 @@ build/
 examples/Open-LLM-VTuber/
 examples/Open-LLM-VTuber-Unity/
 examples/Open-LLM-VTuber-Web/
+# Kept local: over GitHub's 100 MB limit, private, or other checkouts (2026-11-26)
+/web/vendor/aether-assets-0.2.0-alpha.32.tgz
