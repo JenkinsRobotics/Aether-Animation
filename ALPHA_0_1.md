@@ -2,6 +2,15 @@
 
 Release tag: `v0.1.0-alpha.1`. This is a developer preview.
 
+## Product scope — November 7, 2026
+
+Animation focuses on animatronics, physical rig control and a digital
+representation of the mechanism. Digital avatar agents and VTuber presentation
+belong to the separately planned Aether Avatar product. See
+[product scope and integration boundaries](PRODUCT_SCOPE.md).
+This clarifies development direction without changing this release's features
+or file formats. Measured-state digital-twin workflows remain planned.
+
 ## Shared interface
 
 The approved Model Studio design is the default: a transparent document header,
@@ -39,6 +48,9 @@ server. Product APIs must be provided for connected operations.
 ## Current limits
 
 The existing Python animation engine owns evaluation, rigs, constraints and output semantics. Its HTTP bridge is required for live editor operations. The Animate workspace retains its working timeline and a top tool tray. Hardware output qualification and production deployment remain separate from this interface release.
+
+The web Show and Hardware workspaces remain disabled pending their session
+bridges. A moving preview is not measured hardware feedback.
 
 Third-party components and artwork retain their individual licenses and
 attributions. This release does not change those terms.

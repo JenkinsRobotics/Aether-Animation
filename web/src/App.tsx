@@ -1,3 +1,5 @@
+import {documentURL,isStudioHosted} from '@aether/session/home/runtime';
+import {isLocalDocument} from '@aether/session/home/runtime';
 import { characterRecoveryFile, readCharacterRecovery } from './character-recovery';
 import { prepareSaveRecovery, SaveRecoveryController, downloadRecovery } from '@aether/session/save-recovery';
 import { SaveRecoveryPanel } from '@aether/session/SaveRecoveryPanel';
@@ -79,7 +81,7 @@ const TOOL_ICONS: Record<string, AetherIconName> = {
 };
 
 export function App() {
-  const applications = useStudioApplications();
+  const applications = useStudioApplications(isStudioHosted());
   const recoveryInput = useRef<HTMLInputElement>(null);
   const [saveStatus, setSaveStatus] = useState('');
   const [agentMessages,setAgentMessages]=useState<AssistantMessage[]>([]);
@@ -171,7 +173,7 @@ export function App() {
     try {
       setStatus("connecting to engine…");
       setStatusKind("busy");
-      const hosted=location.pathname.startsWith('/animation/');
+      const hosted=isLocalDocument() || location.pathname.startsWith('/animation/');
       const owner=hosted?await sessionOwner(false):'local';
       const query=new URLSearchParams(location.search),id=query.get('document'),branch=query.get('branch')??'Main';
       const stored=hosted&&id?await documentRequest<HostedDocument>('animation','read',{id,branch}):null;
@@ -237,7 +239,7 @@ export function App() {
           if(await sessionOwner(false)!==owner)throw new SaveError('Sign in with the account that opened this character.',401);
           const serialized=await serializeCharacter(JSON.parse(session.text));
           const file=await documentRequest<HostedDocument>('animation','create',{name:(session.base.file?.name??'Character.character.anima').replace(/(\.[^.]+)$/,' copy$1'),scope:'personal',kind:'file',data_base64:encodeDocument(serialized.text)});
-          location.assign(`/animation/index.html?document=${encodeURIComponent(file.id)}`);
+          location.assign(documentURL(file.id));
         },
       });
       guardRef.current=guard;setSaveGuard(guard);
