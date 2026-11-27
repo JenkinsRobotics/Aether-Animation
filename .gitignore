@@ -30,3 +30,5 @@ examples/Open-LLM-VTuber-Web/
 /web/vendor/aether-assets-0.2.0-alpha.30.tgz
 /web/vendor/aether-assets-0.2.0-alpha.31.tgz
 /web/vendor/aether-assets-0.2.0-alpha.32.tgz
+# Kept local: over GitHub's 100 MB limit (2026-11-26)
+/web/vendor/aether-assets-0.2.0-alpha.28.tgz
